@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gnm-live"
+version = "0.1.0"
+description = "Real-time monocular 3D head tracking with GNM, PyTorch and CUDA"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE", "third_party/*/LICENSE"]
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=1.26",
+    "opencv-python>=4.10",
+    "torch>=2.7",
+]
+
+[project.scripts]
+gnm-live = "gnm_live.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+namespaces = false
+
+[tool.setuptools.package-data]
+gnm_live = [
+    "csrc/CMakeLists.txt", "csrc/*/*.cu", "csrc/*/*.cuh",
+    "inference/profiles/*.json", "viewer/static/*.js", "viewer/static/*.css", "viewer/static/*.html"
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "B"]

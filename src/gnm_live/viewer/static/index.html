@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>GNM Live · Real-time face tracking</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/style.css" />
+    <script src="/app.js" type="module"></script>
+  </head>
+  <body>
+    <svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <symbol id="phone" viewBox="0 0 24 24">
+        <rect x="5.5" y="2" width="13" height="20" rx="3" />
+        <path d="M11 18.5h2" />
+      </symbol>
+      <symbol id="usb" viewBox="0 0 24 24">
+        <circle cx="12" cy="10" r="8" />
+        <circle cx="12" cy="10" r="3" />
+        <path d="M8 17l-3 4h14l-3-4" />
+      </symbol>
+      <symbol id="target" viewBox="0 0 24 24">
+        <path d="M8 3H3v5m13-5h5v5M8 21H3v-5m13 5h5v-5" />
+        <circle cx="12" cy="12" r="4" />
+      </symbol>
+      <symbol id="reset" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2.4 7M3 4v7h7" /></symbol>
+      <symbol id="grid" viewBox="0 0 24 24">
+        <path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10m0-20v10m9 5-9-5-9 5" />
+      </symbol>
+      <symbol id="bounds" viewBox="0 0 24 24">
+        <path d="M3 8V3h5m8 0h5v5m0 8v5h-5m-8 0H3v-5" />
+        <rect x="7" y="6" width="10" height="12" rx="1" />
+      </symbol>
+      <symbol id="arrow" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></symbol>
+      <symbol id="mirror" viewBox="0 0 24 24">
+        <path d="M12 3v3m0 4v4m0 4v3M8 5v14H2zM16 5v14h6z" />
+      </symbol>
+      <symbol id="adjust" viewBox="0 0 24 24">
+        <path d="M3 6h8m4 0h6M3 12h2m4 0h12M3 18h11m4 0h3" />
+        <circle cx="13" cy="6" r="2" />
+        <circle cx="7" cy="12" r="2" />
+        <circle cx="16" cy="18" r="2" />
+      </symbol>
+      <symbol id="points" viewBox="0 0 24 24">
+        <path
+          d="M4 9V6q0-2 2-2h3m6 0h3q2 0 2 2v3M4 15v3q0 2 2 2h3m6 0h3q2 0 2-2v-3M9 10h.1m5.8 0h.1M12 15h.1"
+          stroke-width="2.1"
+        />
+      </symbol>
+    </svg>
+    <main>
+      <header>
+        <div class="brand">
+          <svg class="logo" viewBox="0 0 36 36">
+            <path
+              d="M18 2 32 9 29 25 18 34 7 25 4 9ZM4 9l14 5L32 9M18 14v20M7 25l11-11 11 11M4 9l14 13 14-13"
+            />
+          </svg>
+          <h1>GNM <em>Live</em></h1>
+          <span class="sub">Real-time face tracking</span>
+        </div>
+        <div class="actions">
+          <button id="tune" aria-expanded="false" aria-controls="panel" disabled>
+            <svg><use href="#adjust" /></svg>Settings
+          </button>
+          <button
+            id="record"
+            aria-pressed="false"
+            disabled
+            title="Save the input, mesh overlay and per-frame diagnostics locally"
+          >
+            <i></i><span id="recordText">Record</span>
+          </button>
+        </div>
+        <div class="connection" id="status" data-state="busy" role="status">
+          <i></i><span id="statusText">Warming up</span>
+        </div>
+      </header>
+      <div class="bar">
+        <div class="switch" id="sources" aria-label="Video input">
+          <button data-source="phone" aria-pressed="true">
+            <svg><use href="#phone" /></svg>Phone
+          </button>
+          <button data-source="usb" aria-pressed="false">
+            <svg><use href="#usb" /></svg>USB
+          </button>
+          <button data-source="video" id="videoSource" aria-pressed="false" hidden>Video</button>
+        </div>
+        <div class="inputs">
+          <span id="filename" hidden></span>
+          <input
+            id="address"
+            type="text"
+            placeholder="Phone IP and port or MJPEG URL"
+            aria-label="Phone IP:port or MJPEG URL"
+            maxlength="512"
+            autocomplete="off"
+          />
+          <select id="device" aria-label="Camera ID" hidden></select>
+          <label class="rotation-control" for="rotation">
+            <span>Rotation</span>
+            <select id="rotation" title="Rotate input clockwise">
+              <option value="0">0°</option>
+              <option value="90">90°</option>
+              <option value="180">180°</option>
+              <option value="270">270°</option>
+            </select>
+          </label>
+        </div>
+        <button class="primary" id="start" disabled>
+          <span class="play"></span><b id="action">Start tracking</b>
+        </button>
+      </div>
+      <div class="note" id="hint" role="status" hidden></div>
+      <div id="recNote" class="note" role="status" hidden></div>
+      <div class="workspace">
+        <section class="viewports">
+          <article>
+            <div class="toolbar">
+              <h2>Input</h2>
+              <span class="support" id="dims"></span>
+              <button
+                id="overlay"
+                aria-pressed="false"
+                title="Project the mesh using the fitted camera"
+              >
+                <svg><use href="#grid" /></svg>Overlay
+              </button>
+              <button
+                id="boxes"
+                aria-pressed="false"
+                title="Teal shows the current tracking box. Pink shows the GLR input crop."
+              >
+                <svg><use href="#bounds" /></svg>Boxes
+              </button>
+              <button
+                id="dots"
+                aria-pressed="false"
+                title="Draw the GLR connections. Choose raw or filtered observations in Settings."
+              >
+                <svg><use href="#points" /></svg>Landmarks
+              </button>
+              <button
+                id="mirrorView"
+                aria-pressed="false"
+                title="Mirror both views for display only"
+              >
+                <svg><use href="#mirror" /></svg>Mirror
+              </button>
+            </div>
+            <div class="screen input">
+              <canvas id="raw"></canvas>
+              <label id="blendControl" class="helper" hidden
+                >Opacity<input type="range" id="blend" min="0" max="100" value="27"
+              /></label>
+              <div class="tag" id="sourceLabel">Waiting for input</div>
+              <div class="tag bottom" id="number" hidden></div>
+              <div id="boxLegend" class="tag bottom" hidden>
+                <span>Tracking box</span><span>GLR crop</span>
+              </div>
+              <div id="empty" class="center">Waiting for video</div>
+            </div>
+          </article>
+          <article>
+            <div class="toolbar">
+              <h2>3D view</h2>
+              <button id="wire" aria-pressed="false" title="Show mesh edges">
+                <svg><use href="#grid" /></svg>Wireframe
+              </button>
+              <button id="home" title="Reset view" aria-label="Reset view">
+                <svg><use href="#reset" /></svg>
+              </button>
+            </div>
+            <div class="screen stage" id="stage">
+              <canvas id="mesh"></canvas>
+              <div
+                class="tag position"
+                id="headPosition"
+                hidden
+                title="Head joint in camera space. X right, Y down, Z forward. Mirroring does not change coordinates."
+              >
+                <span>Head · cm</span>
+                <span>X <b id="headX"></b></span><span>Y <b id="headY"></b></span
+                ><span>Z <b id="headZ"></b></span>
+              </div>
+              <div class="center" id="meshHint">Waiting for a face</div>
+              <div class="helper" id="help" hidden>Drag to rotate · Scroll to zoom</div>
+            </div>
+          </article>
+        </section>
+        <aside id="panel" hidden aria-label="Fit settings">
+          <div class="panelTitle">
+            <h2>Fit settings</h2>
+            <button id="defaults">Defaults</button
+            ><button id="closePanel" aria-label="Close settings">×</button>
+          </div>
+          <div class="panelScroll">
+            <label class="lock" title="When off, GMR runs only on the first fit of each track.">
+              <input type="checkbox" id="gmrEvery" checked />Run GMR every frame
+            </label>
+            <label class="lock"
+              ><input type="checkbox" id="lockHead" checked />Center view on head joint</label
+            >
+            <section id="filters">
+              <div class="filterLine filterTitle">
+                <span
+                  title="Hover to inspect each group. 0 disables smoothing. Other landmarks include eyes, teeth and tongue."
+                  >Landmark smoothing</span
+                >
+                <button id="zeroFilters">Disable</button>
+              </div>
+              <div id="regionRows"></div>
+              <div class="filterLine">
+                Display
+                <div
+                  class="switch small"
+                  id="pointSource"
+                  aria-label="Landmarks displayed on the input"
+                >
+                  <button aria-pressed="true">Raw GLR</button>
+                  <button aria-pressed="false">Filtered</button>
+                </div>
+              </div>
+            </section>
+            <div id="parameters"></div>
+          </div>
+          <div id="applied" role="status">Ready</div>
+        </aside>
+      </div>
+      <section class="keystrip" id="gallery" hidden aria-label="Keyframes">
+        <button
+          id="expandKeys"
+          aria-expanded="true"
+          aria-controls="keyList"
+          title="Expand or collapse keyframes"
+        >
+          <span>Keyframes</span><b id="keyCount">0</b><svg><use href="#arrow" /></svg>
+        </button>
+        <div id="keyList" aria-label="Inspect full input frames"></div>
+        <span class="keyTip">Select a thumbnail to inspect</span>
+      </section>
+      <dialog id="keyPreview" aria-labelledby="keyHeading">
+        <div class="previewHead">
+          <h2 id="keyHeading">Keyframe</h2>
+          <button id="closeKey" aria-label="Close preview" autofocus>×</button>
+        </div>
+        <img id="keyImage" alt="Full input image for this keyframe" />
+        <div class="previewFoot">
+          <button id="prevKey" aria-label="Previous">
+            <svg><use href="#arrow" /></svg>
+          </button>
+          <span id="keyCaption"></span>
+          <button id="nextKey" aria-label="Next">
+            <svg><use href="#arrow" /></svg>
+          </button>
+        </div>
+      </dialog>
+      <section class="stats" aria-label="Live statistics">
+        <div><span>Throughput</span><strong id="fps">—</strong><small>FPS</small></div>
+        <div title="GPU transfer, inference, fitting and mesh readback">
+          <span>Tracking</span><strong id="time">—</strong><small>ms</small>
+        </div>
+        <div
+          title="From frame arrival to preview assembly. Excludes exposure, transfer to host and display."
+        >
+          <span>Latency</span><strong id="age">—</strong><small>ms</small>
+        </div>
+        <div><span>Reprojection</span><strong id="err">—</strong><small>px</small></div>
+        <div
+          title="Vertical field of view from input height and calibrated focal length fy in pixels. Updated on calibration."
+        >
+          <span>Vertical FOV</span><strong id="fovy">—</strong>
+        </div>
+        <div>
+          <span>Identity</span><strong id="identity">—</strong
+          ><small id="pool" title="Keyframes / capacity"></small>
+        </div>
+        <div title="Input frames replaced before processing">
+          <span>Skipped</span><strong id="drops">—</strong>
+        </div>
+        <button
+          id="restart"
+          title="Detect again and recalibrate identity and focal length on the next frame"
+          disabled
+        >
+          <svg><use href="#target" /></svg>Recalibrate
+        </button>
+      </section>
+      <footer>
+        <span>GLR-Large &nbsp; / &nbsp; GMR &nbsp; / &nbsp; CUDA Gauss–Newton</span
+        ><span id="modelInfo">Local processing · Recording is opt-in</span
+        ><button id="shutdown" title="Stop the local server and free GPU memory">Shut down</button>
+      </footer>
+    </main>
+  </body>
+</html>
