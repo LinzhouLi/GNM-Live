@@ -11,44 +11,50 @@
 
 ## Installation
 
-Use Python 3.12 and an NVIDIA GPU with a compatible driver. Install CUDA Toolkit 12.8, CMake 3.24+ and Ninja, and make sure `nvcc`, `cmake` and `ninja` are on your `PATH`. The Windows build has been tested. The Linux instructions have not yet been verified end to end.
+**Requirements**
 
-### 1. Create a virtual environment
+Python 3.12, an NVIDIA GPU with a compatible driver, CUDA Toolkit 12.8 (`nvcc`), CMake 3.24+, Ninja, and a C++ compiler (G++ on Linux or MSVC 14.44 on Windows).
 
-From the repository root, follow the steps for your platform.
+### 1. Clone the repository
 
-**Linux (Bash)** — Install GCC and G++ supported by CUDA 12.8 and the Python 3.12 `venv` module.
+```shell
+git clone https://github.com/LinzhouLi/GNM-Live.git
+cd GNM-Live
+```
+
+### 2. Create a virtual environment
+
+**Linux (Bash)**
 
 ```bash
 python3.12 -m venv .venv
 source .venv/bin/activate
 ```
 
-**Windows (PowerShell)** — Install Visual Studio C++ Build Tools with MSVC 14.44 and the Windows SDK.
+**Windows (PowerShell)**
 
 ```powershell
-python -m venv .venv
+py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 ```
 
-### 2. Install dependencies and build the CUDA modules
-
-Run the remaining commands in the activated environment on either platform.
+### 3. Install dependencies and build
 
 ```shell
-git clone https://github.com/LinzhouLi/GNM-Live.git
-cd GNM-Live
 python -m pip install torch==2.7.1 --index-url https://download.pytorch.org/whl/cu128
 python -m pip install "huggingface_hub>=1.0" -e .
 gnm-live build
 ```
 
-### 3. Download the models
+The build targets the active GPU. See [GPU portability](docs/models.md#3-gpu-portability) for other architectures.
 
-One download from [Hugging Face](https://huggingface.co/LinzhouLi/GNM-Live/tree/main) supplies all eight runtime files (3.52 GB). It includes FaceBoxesV2, the original GNM head and texture, fitting data, and the converted GLR Large and GMR weights.
+### 4. Download models and verify
+
+Download GNM models (3.52 GB) from [Hugging Face](https://huggingface.co/LinzhouLi/GNM-Live).
 
 ```shell
 hf download LinzhouLi/GNM-Live --local-dir models
+gnm-live doctor --smoke
 ```
 
 ## Quick Start
@@ -78,6 +84,7 @@ To preview a clip, run `gnm-live --video clip.mp4 --open` and click **Start trac
 
 ```shell
 gnm-live track --input clip.mp4 --output outputs/session
+python examples/read_export.py outputs/session
 ```
 
 The export contains frame metadata (`frames.jsonl`), camera-space vertices and fitted parameters (`tracking.npz`), and mesh connectivity (`triangles.npy`). See the [export reader](examples/read_export.py).

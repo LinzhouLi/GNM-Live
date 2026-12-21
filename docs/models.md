@@ -48,7 +48,7 @@ Run `gnm-live doctor --smoke` to check the installation.
 
 ## 3. GPU portability
 
-The CLI builds for the active GPU. For an explicit compute capability pass, for example, `gnm-live build --arch 89 --jobs 3`. Rebuild after changing toolchains or installing on a different architecture. If an existing CMake cache refers to an old source location, configure a fresh build directory. Linux includes a shared-object path but has not been qualified.
+The CLI builds for the active GPU. For an explicit compute capability pass, for example, `gnm-live build --arch 89 --jobs 3`. Rebuild after changing toolchains or installing on a different architecture. If an existing CMake cache refers to an old source location, configure a fresh build directory. The Linux build, GPU smoke test and video export have been verified on Ubuntu 22.04 with GCC 11.4, CUDA Toolkit 12.8 and an RTX 4090.
 
 The packaged cuBLASLt plans target an RTX 4090 with cuBLASLt 120803 and PyTorch 2.7.1+cu128. A device or library mismatch selects the same large networks with PyTorch mixed precision for both initial and subsequent frames. Run `gnm-live tune` on that machine to generate local plans under `.cache/`, then restart the process. Tuning uses synthetic inputs. Check latency and output accuracy on the target platform.
 
