@@ -36,10 +36,10 @@ python -m venv .venv
 Run the remaining commands in the activated environment on either platform.
 
 ```shell
-python -m pip install torch==2.7.1 --index-url https://download.pytorch.org/whl/cu128
-python -m pip install "huggingface_hub>=1.0" -e .
 git clone https://github.com/LinzhouLi/GNM-Live.git
 cd GNM-Live
+python -m pip install torch==2.7.1 --index-url https://download.pytorch.org/whl/cu128
+python -m pip install "huggingface_hub>=1.0" -e .
 gnm-live build
 ```
 
