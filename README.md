@@ -1,6 +1,6 @@
 <h1 align="center">GNM Live</h1>
 
-**GNM Live** is a real-time monocular 3D head tracker built on Google's official [GNM Landmark Regressor (GLR)](https://huggingface.co/google/glr-v4) and [GNM Mesh Regressor (GMR)](https://huggingface.co/google/gmr-v4). It estimates head shape, pose and facial expressions from a single RGB video stream and returns a [GNM Head](https://huggingface.co/google/gnm-v4) mesh for each tracked frame.
+**GNM Live** is a real-time monocular 3D head tracker (~80FPS on RTX4090) built on Google's official [GNM Landmark Regressor (GLR)](https://huggingface.co/google/glr-v4) and [GNM Mesh Regressor (GMR)](https://huggingface.co/google/gmr-v4). It estimates head shape, pose and facial expressions from a single RGB video stream and returns a [GNM Head](https://huggingface.co/google/gnm-v4) mesh for each tracked frame.
 
 [![GNM Live tracking head turns, a wink, a smile and tongue motion, with a mesh overlay on the left and a 3D view on the right](assets/gnm-live-demo.webp)](assets/gnm-live-demo.mp4)
 
