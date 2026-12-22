@@ -1,4 +1,4 @@
-"""Merge scalar reductions in the one-view dynamic fit, retaining all terms."""
+"""Merge scalar reductions in the fixed-identity dynamic fit, retaining all terms."""
 
 import ctypes as ct
 from typing import NamedTuple
@@ -7,7 +7,7 @@ import torch
 
 from gnm_live.cuda.bindings import library
 from gnm_live.fitting.device_loop import check, stream
-from gnm_live.layout import EXPRESSION, HEAD_ROTATION
+from gnm_live.layout import EXPRESSION, HEAD_ROTATION, LANDMARKS
 
 ANATOMY = 8
 CONTACTS = ANATOMY + 2
@@ -36,8 +36,13 @@ def combine_cost(workspace, action, residual, contacts, scales, motion, lineariz
     """Compute one total and, when needed, both weighted vectors for J^T r."""
     if len(contacts) != CONTACTS or len(scales) != CONTACTS:
         raise ValueError("Expected eight anatomy and two inner wall terms")
-    if not action.is_cuda or action.shape != (1, 398) or residual.shape != (1, 1458):
-        raise ValueError("Expected a single action and 729 image residuals")
+    width = 2 * LANDMARKS
+    if (
+        not action.is_cuda
+        or action.shape != (1, 398)
+        or residual.shape != (1, len(workspace.observations.cameras) * width)
+    ):
+        raise ValueError("Expected a single action and 729 xy residuals per camera")
     if (
         motion.rotation.numel(),
         motion.translation.numel(),
@@ -48,7 +53,7 @@ def combine_cost(workspace, action, residual, contacts, scales, motion, lineariz
     groups = _Groups()
     parts = (
         *contacts,
-        residual,
+        residual[:, :width],
         action[:, EXPRESSION],
         action[:, HEAD_ROTATION],
         motion.rotation,
@@ -92,4 +97,8 @@ def combine_cost(workspace, action, residual, contacts, scales, motion, lineariz
         ),
         "dynamic cost reduction",
     )
+    # The fused block has room for one view. The normal equations already
+    # include every row, so include the other views in both LM costs as well.
+    if residual.shape[1] > width:
+        total.add_(residual[:, width:].square().sum())
     return total, rows, wall

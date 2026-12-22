@@ -20,7 +20,7 @@ jobs:
           python -m pip install ruff .
       - name: Check code
         run: |
-          ruff check src tests examples tools
+          ruff check src tests examples scripts tools
           for file in src/gnm_live/viewer/static/*.js; do node --check "$file"; done
       - name: Test without cameras or model files
         run: python -m unittest discover -s tests -v

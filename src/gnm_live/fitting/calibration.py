@@ -1,4 +1,4 @@
-"""First-frame one-parameter intrinsics and a per-video identity prior."""
+"""One pixel focal length shared by a single camera across all selected frames."""
 
 from dataclasses import replace
 
@@ -13,7 +13,7 @@ from gnm_live.layout import DYNAMIC, FOCAL, IDENTITY
 def reduce_focal(system, direction):
     """J_f = ratio * J_fx + J_fy. Contract before LM damping and Schur elimination."""
     full = system.hessian
-    assert full.shape == (1, DYNAMIC + IDENTITY + 2, DYNAMIC + IDENTITY + 2)
+    assert full.ndim == 3 and full.shape[1:] == (DYNAMIC + IDENTITY + 2,) * 2
     reduced = full[:, :-1, :-1].contiguous()
     cross = full[:, :-2, -2:] @ direction
     reduced[:, -1, :-1] = cross

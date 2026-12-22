@@ -1,4 +1,4 @@
-"""Fixed-identity, one-camera specialization of the original nonlinear problem.
+"""Fixed-identity, one-frame specialization of the original nonlinear problem.
 
 The observations, identity, wall, motion Gram matrices and past motion are
 constant throughout all retries of a frame. Candidate residuals and contact
@@ -138,9 +138,10 @@ class NormalWorkspace(FitBuffers):
         orientation = head.rotation_weights.repeat_interleave(9) * available[0] / (JOINTS * 9)
         shift = tuning["translation"] * available[0] / 3
         scale = self.observations.scale()
-        shift = translation_precision(
-            self.observations.pixels, self.previous_projection, scale, past, shift
-        )
+        if len(self.observations.cameras) == 1:
+            shift = translation_precision(
+                self.observations.pixels, self.previous_projection, scale, past, shift
+            )
         return (
             scale,
             prior,

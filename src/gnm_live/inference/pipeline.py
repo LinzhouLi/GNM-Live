@@ -129,7 +129,7 @@ class Frontend:
         region = glr_roi(self.box)
         return region, crop_gpu(self.input, region)
 
-    def predict(self, bgr: np.ndarray, min_confidence: float) -> Prediction | None:
+    def predict(self, bgr: np.ndarray, min_confidence: float, *, run_gmr=True) -> Prediction | None:
         """Use the last box for GLR and the newly measured box for optional GMR."""
         if bgr.shape != self.host_array.shape or bgr.dtype != np.uint8:
             raise ValueError("The stream must provide BGR uint8 at constant resolution")
@@ -152,7 +152,7 @@ class Frontend:
         # Keyframes and published results must never alias capture storage.
         snapshot = tuple(x.clone() for x in out)
         registration = motion = None
-        if self.glr_calls == 1 or self.gmr_mode == "every":
+        if run_gmr and (self.glr_calls == 1 or self.gmr_mode == "every"):
             identity, dynamic = self.seed()
             self.gmr_calls += 1
             if self.glr_calls == 1:

@@ -120,6 +120,8 @@ GNM Live adapts the online tracking approach of [RealDenseFace](https://gapszju.
 ## Documentation
 
 - [Interfaces and file formats](docs/interfaces.md) covers the Python API, video exports and live recordings.
+- [Offline multiview fitting](docs/multiview.md) covers calibrated NeRSemble and Ava256 sequences.
+- [Offline monocular fitting](docs/monocular.md) covers VFHQ transfer, preparation and two-pass tracking.
 - [Model preparation](docs/models.md) lists the runtime files, explains optional conversion from Google checkpoints and describes how to rebuild for a different GPU.
 
 ## License
