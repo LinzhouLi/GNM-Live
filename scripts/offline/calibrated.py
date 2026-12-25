@@ -2,7 +2,6 @@
 
 import csv
 import json
-from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
@@ -10,19 +9,7 @@ from zipfile import BadZipFile, ZipFile
 import cv2
 import numpy as np
 
-
-@dataclass(frozen=True)
-class Camera:
-    name: str
-    k: np.ndarray
-    rt: np.ndarray  # World to camera, translation in metres.
-
-    @property
-    def center(self):
-        return -self.rt[:, :3].T @ self.rt[:, 3]
-
-    def packed(self):
-        return np.r_[self.rt[:, :3].ravel(), self.rt[:, 3], self.k.diagonal()[:2], self.k[:2, 2]]
+from .images import Camera, near_black
 
 
 def _select(cameras, names):
@@ -32,12 +19,6 @@ def _select(cameras, names):
     if len(set(names)) != len(names) or set(names) - lookup.keys():
         raise ValueError("Camera IDs must be unique and present in the calibration")
     return [lookup[name] for name in names]
-
-
-def _near_black(image):
-    # Tolerate compression noise and isolated bright sensor pixels.
-    sample = image[::8, ::8]
-    return np.count_nonzero(sample > 20) < sample.size * 0.005
 
 
 def _thumbnail(image):
@@ -73,7 +54,7 @@ def _video_frames(cap, ids, valid):
             reason = "ok"
             if valid is not None and (frame >= len(valid) or not valid[frame]):
                 reason = "jump_mask"
-            elif _near_black(image):
+            elif near_black(image):
                 reason = "black"
             elif isolated_jump(before, current, after):
                 reason = "jump"
@@ -215,7 +196,7 @@ class Ava256:
                         continue
                     if image is None:
                         self.status[i, j] = "decode"
-                    elif _near_black(image):
+                    elif near_black(image):
                         self.status[i, j] = "black"
                     else:
                         self.status[i, j] = "ok"

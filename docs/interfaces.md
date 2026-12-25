@@ -20,7 +20,7 @@ Use one thread and CUDA stream. Initialization sets OpenCV to one thread and PyT
 | `identity_version`, `keyframes` | Version used for the current mesh and admitted fit indices |
 | `is_keyframe`, `identity_updated`, `error_px` | Admission, pending identity publication and mean valid reprojection error |
 
-Use `tracker.set_controls(smoothing=0.9, smooth_other=0.3)` between calls. The complete list and limits live in [tracking/tuning.py](../src/gnm_live/tracking/tuning.py). A change updates device buffers in place. An identity weight change takes effect when the next identity problem is solved. Use a reset to apply new weights to registration.
+Use `tracker.set_controls(smoothing=0.9, smooth_other=0.3)` between calls. The complete list and limits live in [tuning.py](../src/gnm_live/tuning.py). A change updates device buffers in place. An identity weight change takes effect when the next identity problem is solved. Use a reset to apply new weights to registration.
 
 ## Ordered video export
 

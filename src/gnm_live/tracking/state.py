@@ -6,14 +6,12 @@ from time import perf_counter
 import torch
 from torch import Tensor
 
+from gnm_live.fitting.quality import LOST_ERROR_RATIO, MIN_VALID_POINTS, view_errors
 from gnm_live.geometry.head_model import Canonical
 from gnm_live.layout import EXPRESSION, TRANSLATION
 
-from .initialize import align_root
 from .keyframes import MAX_KEYFRAME_ERROR_RATIO, Keyframes
 
-MIN_VALID_POINTS = 90
-LOST_ERROR_RATIO = 0.045
 MAX_HISTORY_GAP = 0.15
 
 
@@ -106,34 +104,21 @@ class Tracker:
             valid = obs.weights > 0
             if int(valid.sum(-1).max()) < MIN_VALID_POINTS:
                 return self.mark_missing()
-            identity, initial = seed
-            canonical = self.solver.head.canonical(identity)
-            initial = align_root(self.solver.head, canonical, initial, obs)
-            result = self.solver.register(
-                canonical, initial, obs, steps=self.settings.register_steps
-            )
-            mean, ratio = self.measure(result.projected, obs, valid).tolist()
+            identity, action = seed
+            result = self.solver.register(identity, action, obs, steps=self.settings.register_steps)
+            errors = view_errors(result.projected, obs)
+            mean, ratio = torch.stack((errors.mean_px[0], errors.ratio[0])).tolist()
             status = "initial"
         else:
             self.solver.check_camera(obs)
-            result, mean, ratio = self.solver.streaming.frame(
+            result, errors = self.solver.streaming.frame(
                 self.canonical, self.tracking_initial(motion), obs, self.history
             )
             if result is None:
                 return self.mark_missing()
+            mean, ratio = errors.mean_px.item(), errors.ratio.item()
             status = "tracking"
         return self._publish(index, timestamp, obs, result, mean, ratio, status)
-
-    @staticmethod
-    def measure(projected, obs, valid):
-        """Return mean pixel error and its ratio to the observed box diagonal."""
-        error = (projected - obs.pixels).norm(dim=-1)
-        visible = valid[..., None]
-        high = torch.where(visible, obs.pixels, -torch.inf).amax(-2)
-        low = torch.where(visible, obs.pixels, torch.inf).amin(-2)
-        scale = torch.where(valid.any(-1), (high - low).norm(dim=-1), 0).amax().clamp_min(1.0)
-        mean = (error * valid).sum() / valid.sum()
-        return torch.stack((mean, mean / scale))
 
     def _publish(self, index, timestamp, obs, result, mean_px, ratio, status):
         """Advance the trajectory and amortized identity updates in timestamp order."""

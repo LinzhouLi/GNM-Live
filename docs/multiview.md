@@ -1,6 +1,6 @@
 # Offline multiview fitting
 
-Run from the GNM-Live checkout with the same Python environment, CUDA build and model files as the live tracker. Dataset-specific code lives under [scripts](../scripts/fit_multiview.py). The reusable [fitter](../src/gnm_live/multiview/fit.py) operates on calibrated landmark observations.
+Run from the GNM-Live checkout with the same Python environment, CUDA build and model files as the live tracker. Dataset-specific code lives under [scripts](../scripts/fit_multiview.py). The reusable [fitter](../src/gnm_live/offline/multiview.py) operates on calibrated landmark observations.
 
 ## Quick start
 
@@ -20,6 +20,8 @@ By default, each subject stores results under `GNM_tracking/v1/<sequence>/`, alo
 - Ava256 uses `/data/ava256/<subject>/GNM_tracking/v1/EXP_head001/`.
 
 For benchmarks or other fitting settings, pass `--output <dir>` to write to `<dir>/<dataset>/<subject>/<sequence>/`.
+
+To test decoding and fitting on a local sequence, set `GNM_LIVE_TEST_NERSEMBLE` to a directory such as `/data/nersemble/387/sequences/FREE` and run `python -m unittest discover -s tests -p test_multiview.py`. The test samples up to 12 time points and keeps the results in memory.
 
 With `--dataset`, the root contains subject folders. Use `--subject` to process one person and `--sequence` to restrict that person to one sequence. Omitting these filters and `--limit` selects the entire dataset. `--start` and `--stride` operate on zero-based rows within each sequence. `--frames` caps the number of selected time points. Sampling starts at row 0 and runs to the end by default.
 
@@ -73,7 +75,7 @@ Both coordinate arrays ending in `_q` use signed int16 at 16 units per pixel. Mi
 
 ```python
 import numpy as np
-from scripts.multiview.export import decode_xy
+from scripts.offline.export import decode_xy
 
 with np.load("/data/nersemble/387/GNM_tracking/v1/FREE/tracking_results.npz") as fit:
     t, v = np.nonzero(fit["frame_view_mask"])

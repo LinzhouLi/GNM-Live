@@ -9,9 +9,12 @@ from dataclasses import dataclass
 import torch
 from torch import Tensor
 
+from gnm_live.fitting.blocks import BlockObjective
+from gnm_live.fitting.calibration import reduce_focal
 from gnm_live.fitting.linear_system import solve
 from gnm_live.geometry.head_model import Canonical
 from gnm_live.geometry.observations import Observations
+from gnm_live.layout import FOCAL, IDENTITY, MAX_GEOMETRY_BATCH
 
 INITIAL_DAMPING = 0.03
 MIN_DAMPING = 1.0e-6
@@ -53,27 +56,67 @@ class FitBuffers:
 class JointWorkspace(FitBuffers):
     """Joint Schur solve for one fixed number of keyframes. The host accepts LM steps."""
 
-    fit_focal = False
-
-    def __init__(self, objective, canonical, dynamic, observations):
+    def __init__(
+        self,
+        objective,
+        canonical,
+        dynamic,
+        observations,
+        *,
+        fit_focal=False,
+        block_size=MAX_GEOMETRY_BATCH,
+    ):
         from gnm_live.cuda.graphs import Graph
 
+        if not 1 <= block_size <= MAX_GEOMETRY_BATCH:
+            raise ValueError("Invalid geometry block size")
+        if fit_focal and len(observations.cameras) != 1:
+            raise ValueError("Shared focal calibration requires a single camera")
+        self.fit_focal = fit_focal
+        if fit_focal:
+            self.direction = dynamic.new_ones(2)
+        # Split only the Jacobian evaluation. One Schur solve and one gain
+        # test must still cover all views and keyframes together.
+        if len(dynamic) > block_size:
+            objective = BlockObjective(objective, block_size)
         super().__init__(objective, canonical, dynamic, observations)
         self.attempt = Graph(self._attempt)
 
     def _attempt(self):
         obs = self.observations
         scale = obs.scale()
-        system = self.objective.evaluate(self.canonical, self.actions, obs, scale)
+        system = self.objective.evaluate(
+            self.canonical, self.actions, obs, scale, fit_focal=self.fit_focal
+        )
+        if self.fit_focal:
+            system = reduce_focal(system, self.direction)
         change, shared, prediction, valid = solve(system, self.damping)
         trial = self.actions + change
-        shape = self.objective.head.canonical(self.canonical.identity + shared)
-        candidate = self.objective.evaluate(shape, trial, obs, scale, linearize=False)
+        shape = self.objective.head.canonical(self.canonical.identity + shared[:IDENTITY])
         valid = valid & trial.isfinite().all() & shape.identity.isfinite().all()
+        if self.fit_focal:
+            cameras = obs.cameras.clone()
+            fy = cameras[0, FOCAL.stop - 1] + shared[-1]
+            cameras[0, FOCAL] = self.direction * fy
+            obs = Observations(obs.pixels, obs.weights, cameras)
+            valid = valid & (fy > 0) & fy.isfinite()
+        candidate = self.objective.evaluate(
+            shape, trial, obs, scale, fit_focal=self.fit_focal, linearize=False
+        )
         summary = torch.stack((system.value, candidate.value, prediction, valid))
         return summary, trial, shape, obs.cameras, system, candidate
 
-    def fit(self, canonical, dynamic, observations, max_steps, max_attempts, damping):
+    def fit(
+        self,
+        canonical,
+        dynamic,
+        observations,
+        max_steps=12,
+        max_attempts=None,
+        damping=INITIAL_DAMPING,
+    ):
+        if max_attempts is None:
+            max_attempts = max_steps + 6
         self.canonical.identity.copy_(canonical.identity)
         self.canonical.neutral.copy_(canonical.neutral)
         self.canonical.joints.copy_(canonical.joints)

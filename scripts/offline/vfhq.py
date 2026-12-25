@@ -1,4 +1,4 @@
-"""Monocular VFHQ input adapter and GPU worker. No reference fit is required."""
+"""Monocular VFHQ input adapter. No reference fit is required."""
 
 import hashlib
 import json
@@ -9,10 +9,9 @@ import cv2
 import numpy as np
 
 from gnm_live.inference.preprocessing import camera_matrix
-from gnm_live.monocular import MonocularFitter
-from scripts.multiview.data import Camera, _near_black
-from scripts.multiview.worker import Worker
 from scripts.prepare_vfhq import INDEX
+
+from .images import Camera, near_black
 
 
 class Clip:
@@ -57,32 +56,8 @@ class Clip:
                         self.status[i, j] = "decode"
                     elif image.shape != (self.height, self.width, 3):
                         self.status[i, j] = "resolution"
-                    elif _near_black(image):
+                    elif near_black(image):
                         self.status[i, j] = "black"
                     else:
                         self.status[i, j] = "ok"
                         yield i, image
-
-
-class MonocularWorker(Worker):
-    def load_data(self, args, threads):
-        return Clip(args, threads)
-
-    def solve(self, args, measurements):
-        fitter = MonocularFitter(measurements, head=self.head, frame_step=args.frame_step)
-        result = fitter.fit(args.keyframes)
-        result["glr_weights"] = measurements.weights[result["frame_view_mask"]].astype(np.float16)
-        cam = result["cameras"][0]
-        result["K"] = np.array(
-            [[cam[12], 0, cam[14]], [0, cam[13], cam[15]], [0, 0, 1]], dtype=np.float32
-        )
-        metadata = dict(
-            initial_frame_id=int(result["initial_frame_id"]),
-            initial_focal_px=result["initial_focal_px"],
-            focal_px=result["focal_px"],
-            calibration_status=result["calibration_status"],
-            keyframe_ids=result["keyframe_ids"].tolist(),
-            first_pass_reliable=int(result["first_pass_reliable"].sum()),
-            tracking_passes=2,
-        )
-        return result, metadata

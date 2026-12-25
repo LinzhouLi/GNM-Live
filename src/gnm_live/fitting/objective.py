@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import torch
 from torch import Tensor
 
+from gnm_live.fitting.oral_contacts import TONGUE, WallContacts
 from gnm_live.geometry.contacts import Anatomy
 from gnm_live.geometry.projection import project
 from gnm_live.layout import (
@@ -16,6 +17,7 @@ from gnm_live.layout import (
     HEAD_ROTATION,
     IDENTITY,
 )
+from gnm_live.tuning import Tuning
 
 
 @dataclass
@@ -37,14 +39,16 @@ def rotation_rows(head, geometry):
     )
 
 
-class Objective:
+class HeadObjective:
     """Joint keyframe residuals, with a prior centered at the registration identity."""
 
     def __init__(self, head, initial_identity):
         self.head = head
         self.anatomy = Anatomy(head)
+        self.wall = WallContacts(head)
         self.center = initial_identity.detach().clone()
         self.precision = head.identity_prior * (1.0 / IDENTITY)
+        self.tuning = Tuning(head, self.precision)
 
     def evaluate(self, canonical, actions, observations, scale, *, fit_focal=False, linearize=True):
         """Linearize per-frame dynamic and shared identity blocks in that order."""
@@ -92,4 +96,24 @@ class Objective:
             prior = self.precision / frames
             gradient[:, cols] += delta * prior
             hessian.diagonal(dim1=1, dim2=2)[:, cols] += prior
-        return Linearization(cost, hessian, gradient, geometry.rotations, pixels)
+        result = Linearization(cost, hessian, gradient, geometry.rotations, pixels)
+        self._add_wall(result, canonical.identity, actions, linearize)
+        return result
+
+    def _add_wall(self, result, identity, actions, linearize):
+        wall = self.wall.geometry(self.wall.head.canonical(identity), actions, linearize)
+        rows, residuals = [], []
+        for term in self.wall.evaluate(wall):
+            factor = math.sqrt(self.head.loss_weights[term.name] / term.residual.numel())
+            factor = factor * self.tuning.contact(term.name, inner=True)
+            residual = term.residual * factor
+            result.value += residual.square().sum()
+            if linearize:
+                rows.append(term.jacobian.mul_(factor))
+                residuals.append(residual)
+        if linearize:
+            # Both J^T r and J^T J use the same 32 columns. No wall cross-terms.
+            j = torch.cat(rows, dim=1)
+            r = torch.cat(residuals, dim=1)
+            result.hessian[:, TONGUE, TONGUE].baddbmm_(j.mT, j)
+            result.gradient[:, TONGUE] += (j.mT @ r.unsqueeze(-1)).squeeze(-1)

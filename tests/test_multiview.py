@@ -13,9 +13,12 @@ import cv2
 import numpy as np
 import torch
 
-from gnm_live.multiview.fit import Fitter, keyframes, view_errors
-from gnm_live.multiview.observations import Measurements, epipolar_inliers, visible_box
-from scripts.multiview.data import Ava256, Camera, _near_black, _video_frames, ava_views
+from gnm_live.fitting.quality import ViewErrors, view_errors
+from gnm_live.offline import Measurements, MultiviewFitter
+from gnm_live.offline.measurements import epipolar_inliers, visible_box
+from gnm_live.offline.sequence import keyframes
+from scripts.offline.calibrated import Ava256, Nersemble, _video_frames, ava_views
+from scripts.offline.images import Camera, near_black
 
 
 class ViewTests(unittest.TestCase):
@@ -40,9 +43,9 @@ class ViewTests(unittest.TestCase):
     def test_black_and_clipped(self):
         dark = np.full((128, 128, 3), 3, np.uint8)
         dark[0, 0] = 255
-        self.assertTrue(_near_black(dark))
+        self.assertTrue(near_black(dark))
         dark[32:96] = 60
-        self.assertFalse(_near_black(dark))
+        self.assertFalse(near_black(dark))
         self.assertTrue(visible_box(np.array([-5, 0, 80, 80]), 100, 100))
         self.assertFalse(visible_box(np.array([60, 0, 150, 80]), 100, 100))
         self.assertFalse(visible_box(np.array([0, -50, 90, 50]), 100, 100))
@@ -111,8 +114,23 @@ class ViewTests(unittest.TestCase):
         )
         projected = xy.clone()
         projected[:, 1, :, 0] += 20
-        _, ok = view_errors(projected, obs)
-        self.assertEqual(ok.tolist(), [True, False, False])
+        errors = view_errors(projected, obs)
+        self.assertEqual(errors.support.tolist(), [2, 2, 0])
+        self.assertEqual(errors.mean_px.tolist(), [0.0, 20.0, 0.0])
+        self.assertEqual(errors.inlier.tolist(), [True, False, False])
+
+    def test_quality_roundtrip_including_invalid_and_boundary_views(self):
+        pixels = torch.tensor([[[[0.0, 0.0], [100.0, 0.0], [0.0, 0.0]]]]).repeat(1, 2, 1, 1)
+        weights = torch.tensor([[[1.0, 1.0, 0.0], [0.0, 0.0, 0.0]]])
+        projected = pixels.clone()
+        projected[0, 0, :, 1] += 4.5
+        projected[:, :, 2] = torch.nan
+        errors = view_errors(projected, SimpleNamespace(pixels=pixels, weights=weights))
+        unpacked = ViewErrors.unpack(torch.cat(errors).double())
+        self.assertEqual(unpacked.mean_px.tolist(), [4.5, 0.0])
+        self.assertEqual(unpacked.inlier.tolist(), [False, False])
+        self.assertEqual(unpacked.inlier.dtype, torch.bool)
+        self.assertEqual(unpacked.support.tolist(), [2, 0])
 
     def test_keyframes_ignore_translation_and_unreliable_frames(self):
         points = np.zeros((4, 3, 3))
@@ -122,12 +140,44 @@ class ViewTests(unittest.TestCase):
         self.assertEqual(keyframes(points, np.array([8, 4, 4, 0]), 2).tolist(), [0, 2])
 
 
+@unittest.skipUnless(os.getenv("GNM_LIVE_TEST_NERSEMBLE"), "requires a NeRSemble sequence and CUDA")
+class NersembleTests(unittest.TestCase):
+    @torch.no_grad()
+    def test_calibrated_sequence(self):
+        from gnm_live.inference.pipeline import Frontend
+        from gnm_live.runtime import configure
+        from scripts.offline.acquire import collect
+
+        configure()
+        sequence = Path(os.environ["GNM_LIVE_TEST_NERSEMBLE"]).resolve()
+        subject = sequence.parent.parent
+        data = Nersemble(subject.parent, subject.name, sequence.name, slice(0, 60, 5), None, 16)
+        frontend = Frontend(data.width, data.height)
+        measurements, *_ = collect(data, frontend, min_views=3, threads=3, preview_count=0)
+        result = MultiviewFitter(measurements, 3).fit(10)
+
+        np.testing.assert_array_equal(result["frame_ids"], data.ids)
+        np.testing.assert_array_equal(result["camera_ids"], [c.name for c in data.cameras])
+        calibration = np.array([c.packed() for c in data.cameras], dtype=np.float32)
+        np.testing.assert_array_equal(result["cameras"], calibration)
+        mask = result["frame_view_mask"]
+        np.testing.assert_array_equal(mask, result["view_status"] == "ok")
+        reliable = result["frame_reliable"]
+        self.assertGreaterEqual(reliable.sum(), 2)
+        np.testing.assert_array_equal(reliable, mask.sum(axis=1) >= 3)
+        self.assertTrue(np.isfinite(result["dynamic"][reliable]).all())
+        self.assertTrue(np.isfinite(result["error_px"][mask]).all())
+        self.assertTrue(np.isfinite(result["identity"]).all())
+        before, after = result["identity_cost"]
+        self.assertLessEqual(after, before)
+
+
 @unittest.skipUnless(
     os.getenv("GNM_LIVE_TEST_MULTIVIEW"), "requires local observations.npz and CUDA"
 )
 class FitTests(unittest.TestCase):
     def test_lost_frame_keeps_index_and_restarts(self):
-        from gnm_live.pipeline import configure
+        from gnm_live.runtime import configure
 
         configure()
         with np.load(os.environ["GNM_LIVE_TEST_MULTIVIEW"]) as archive:
@@ -143,7 +193,7 @@ class FitTests(unittest.TestCase):
         m.pixels[1, bad, :, 0] += 80
         m.status[2] = "missing"
         m.weights[2] = 0
-        result = Fitter(m, 3).fit(3)
+        result = MultiviewFitter(m, 3).fit(3)
         np.testing.assert_equal(result["frame_ids"], m.frame_ids)
         self.assertEqual(result["frame_reliable"].tolist(), [True, True, False, True, True])
         self.assertEqual(result["view_status"][1, bad], "reprojection")
@@ -156,8 +206,8 @@ class FitTests(unittest.TestCase):
 
     @torch.no_grad()
     def test_blocked_system_matches_direct_evaluation_with_partial_tail(self):
-        from gnm_live.multiview.joint import BlockObjective
-        from gnm_live.pipeline import configure
+        from gnm_live.fitting.blocks import BlockObjective
+        from gnm_live.runtime import configure
 
         configure()
         with np.load(os.environ["GNM_LIVE_TEST_MULTIVIEW"]) as archive:
@@ -165,7 +215,7 @@ class FitTests(unittest.TestCase):
         ids = np.flatnonzero((m.status == "ok").sum(1) >= 3)[:5]
         for key in ("frame_ids", "status", "pixels", "weights", "identity", "seed", "confidence"):
             setattr(m, key, getattr(m, key)[ids])
-        fitter = Fitter(m, 3)
+        fitter = MultiviewFitter(m, 3)
         result = fitter.fit(3)
         # Perturb identity to exercise a nonzero shared prior as well.
         identity = torch.as_tensor(result["identity"], device="cuda") + 0.01

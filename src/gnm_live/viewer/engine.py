@@ -12,7 +12,8 @@ import torch
 
 from gnm_live.io.sources import Camera, SourceError
 from gnm_live.layout import FULL_VERTICES, LANDMARKS
-from gnm_live.pipeline import Pipeline, configure
+from gnm_live.pipeline import Pipeline
+from gnm_live.runtime import configure
 from gnm_live.viewer.appearance import viewer_head
 
 from .preview import PreviewStream

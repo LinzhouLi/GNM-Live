@@ -7,7 +7,7 @@ import numpy as np
 import torch
 
 from gnm_live.cuda.bindings import launch
-from gnm_live.tracking.landmarks import neck_and_back_masks
+from gnm_live.geometry.landmarks import neck_and_back_masks
 
 EXPAND = 1.2
 GLR_SIDE = 448

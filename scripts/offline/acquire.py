@@ -12,7 +12,7 @@ import torch
 
 from gnm_live.inference.faceboxes import FaceNotFound
 from gnm_live.layout import DYNAMIC, IDENTITY, LANDMARKS
-from gnm_live.multiview.observations import Measurements, epipolar_inliers, visible_box
+from gnm_live.offline.measurements import Measurements, epipolar_inliers, visible_box
 
 
 def read_one(data, i, j):

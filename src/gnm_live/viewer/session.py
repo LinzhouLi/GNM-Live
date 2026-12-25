@@ -7,7 +7,7 @@ from gnm_live.inference.pipeline import GMR_MODES
 from gnm_live.io.recording import Recording
 from gnm_live.io.sources import SourceError
 from gnm_live.layout import MAX_GEOMETRY_BATCH
-from gnm_live.tracking.tuning import DEFAULTS, validated
+from gnm_live.tuning import DEFAULTS, validated
 
 
 class Session:

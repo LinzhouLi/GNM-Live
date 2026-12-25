@@ -8,8 +8,8 @@ import numpy as np
 import torch
 
 from gnm_live import HeadTracker, TrackerConfig
+from gnm_live.geometry.landmarks import neck_and_back_masks
 from gnm_live.geometry.render import overlay
-from gnm_live.tracking.landmarks import neck_and_back_masks
 from gnm_live.tracking.regions import region_masks
 from gnm_live.viewer.appearance import viewer_head
 

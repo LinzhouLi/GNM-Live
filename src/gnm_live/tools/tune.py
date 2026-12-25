@@ -4,7 +4,7 @@ import torch
 
 from gnm_live.inference.cublas_lt import Engine, enable
 from gnm_live.inference.weights import load_model
-from gnm_live.pipeline import configure
+from gnm_live.runtime import configure
 
 
 @torch.no_grad()

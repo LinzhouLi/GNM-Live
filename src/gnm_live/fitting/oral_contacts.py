@@ -1,4 +1,4 @@
-"""Anatomical mouth-wall contacts used in the online GNM fit.
+"""Anatomical mouth-wall contacts used in GNM fitting.
 
 The outer skin and eye constraints are unchanged. An additional 406 interior
 queries are tested only against the tongue tip and middle. Their Jacobian
@@ -7,7 +7,6 @@ has exactly the 32 tongue-expression columns. There is no virtual surface.
 
 import copy
 from dataclasses import fields, replace
-from math import sqrt
 
 import numpy as np
 import torch
@@ -15,8 +14,6 @@ import torch
 from gnm_live.geometry.contacts import Anatomy
 from gnm_live.geometry.head_model import Topology
 from gnm_live.layout import FULL_VERTICES, GNM_HEAD, MODEL
-
-from .objective import Objective
 
 TONGUE = slice(350, 382)
 TONGUE_TERMS = tuple(f"tongue_{region}_intersection" for region in ("tip", "middle", "back"))
@@ -64,22 +61,7 @@ class WallContacts(Anatomy):
         self.inner_count = len(inner)
         self.outer_count = len(external)
 
-    def geometry(self, identity, actions, *, linearize, joint):
-        canonical = self.head.canonical(identity)
-        return self.head.forward(canonical, actions, linearize=linearize, joint=joint)
-
-    def evaluate(self, geometry, terms=TONGUE_TERMS):
-        for term in terms:
-            yield self._hull(term, geometry)
-
-
-class HeadObjective(Objective):
-    """Extend the joint objective with inner-mouth distance and tongue-only derivatives."""
-
-    def __init__(self, head, anchor, wall):
-        super().__init__(head, anchor)
-        self.wall = wall
-        mesh = wall.head.compact
+        mesh = self.head.compact
         self.basis = mesh.expression_basis[:, :, TONGUE].contiguous()
         # Every vertex moved by a tongue expression has a single rigid head weight.
         # The inner wall has no such weights. R_head @ basis is exact on this block.
@@ -88,35 +70,18 @@ class HeadObjective(Objective):
         if not torch.all(head_weight[moved] == 1):
             raise ValueError("Non-rigid tongue vertices require full skinning derivatives")
         for name in FRONT:
-            if moved[wall.head.contact_indices[name + "_q"]].any():
+            if moved[self.head.contact_indices[name + "_q"]].any():
                 raise ValueError("The wall cannot move under a tongue expression")
 
-    def contact_rows(self, identity, actions, linearize):
-        # Recompute both surfaces under the current parameters on every trial.
-        geom = self.wall.geometry(identity, actions, linearize=False, joint=False)
-        if linearize:
-            rotation = geom.rotations[:, HEAD_JOINT : HEAD_JOINT + 1]
-            jac = torch.matmul(rotation, self.basis[None]).contiguous()
-            geom = replace(geom, jacobian=jac)
-        return self.wall.evaluate(geom, FRONT)
+    def geometry(self, canonical, actions, linearize):
+        """The wall shape can be cached while identity stays fixed."""
+        geom = self.head.forward(canonical, actions)
+        if not linearize:
+            return geom
+        rotation = geom.rotations[:, HEAD_JOINT : HEAD_JOINT + 1]
+        jac = torch.matmul(rotation, self.basis[None]).contiguous()
+        return replace(geom, jacobian=jac)
 
-    def evaluate(self, canonical, actions, observations, scale, *, fit_focal=False, linearize=True):
-        result = super().evaluate(
-            canonical, actions, observations, scale, fit_focal=fit_focal, linearize=linearize
-        )
-        rows, residuals = [], []
-        for term in self.contact_rows(canonical.identity, actions, linearize):
-            factor = sqrt(self.head.loss_weights[term.name] / term.residual.numel())
-            factor = factor * self.tuning.contact(term.name, inner=True)
-            residual = term.residual * factor
-            result.value += residual.square().sum()
-            if linearize:
-                rows.append(term.jacobian.mul_(factor))
-                residuals.append(residual)
-        if linearize:
-            # Both J^T r and J^T J use the same 32 columns. No wall cross-terms.
-            j = torch.cat(rows, dim=1)
-            r = torch.cat(residuals, dim=1)
-            result.hessian[:, TONGUE, TONGUE].baddbmm_(j.mT, j)
-            result.gradient[:, TONGUE] += (j.mT @ r.unsqueeze(-1)).squeeze(-1)
-        return result
+    def evaluate(self, geometry):
+        for name in FRONT:
+            yield self._hull(name, geometry)

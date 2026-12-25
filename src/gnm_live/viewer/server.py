@@ -8,7 +8,7 @@ from pathlib import Path
 
 from gnm_live.io.sources import Options, SourceError
 from gnm_live.tracking.regions import region_descriptions
-from gnm_live.tracking.tuning import CONTROLS
+from gnm_live.tuning import CONTROLS
 
 from .protocol import packet
 from .session import Session

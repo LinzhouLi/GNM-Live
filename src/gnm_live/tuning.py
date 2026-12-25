@@ -1,9 +1,8 @@
-"""Live-only controls. Change data in-place without recapturing the solver graphs."""
+"""Shared objective defaults and live controls. Change data in-place without recapturing the solver graphs."""
 
 import math
 
 from gnm_live.layout import DYNAMIC, EXPRESSION, EXPRESSIONS, HEAD_ROTATION
-from gnm_live.tracking.regions import REGIONS
 
 # Absolute weights in the GNM v4.0 live objective, before normalization by
 # residual count. Calibration has its own identity and expression priors.
@@ -50,9 +49,10 @@ def validated(values):
 
 
 class Tuning:
-    def __init__(self, objective):
-        self.objective = objective
-        self.reference = objective.precision.clone()
+    def __init__(self, head, precision):
+        self.head = head
+        self.precision = precision
+        self.reference = precision.clone()
         self.diagonal = self.reference.new_zeros(DYNAMIC)
         self.factors = self.reference.new_empty(len(CONTROLS))
         self.values = None
@@ -62,11 +62,10 @@ class Tuning:
         values = validated(values)
         if self.values == values:
             return
-        self.filtering = any(values[key] > 0 for key in REGIONS)
-        self.objective.precision.copy_(self.reference * values["identity"])
+        self.precision.copy_(self.reference * values["identity"])
         # Neck/head and eyes have different temporal penalties.
-        self.objective.head.rotation_weights[:2] = values["orientation"]
-        self.objective.head.rotation_weights[2:] = values["eye_orientation"]
+        self.head.rotation_weights[:2] = values["orientation"]
+        self.head.rotation_weights[2:] = values["eye_orientation"]
         self.diagonal[EXPRESSION] = values["expression"] / EXPRESSIONS
         self.diagonal[HEAD_ROTATION] = values["pose"] / 3
         # Contact kernels already include sqrt(model weight / count). Fold the
@@ -74,10 +73,10 @@ class Tuning:
         # rounding unchanged. Ordered writes happen on the solver stream.
         factors = dict(values)
         for name, key in CONTACT.items():
-            weight = self.objective.head.loss_weights[name]
+            weight = self.head.loss_weights[name]
             factors[key] = math.sqrt(values[key] / weight)
         factors["inner"] = math.sqrt(
-            values["inner"] / self.objective.head.loss_weights["tongue_tip_intersection"]
+            values["inner"] / self.head.loss_weights["tongue_tip_intersection"]
         )
         self.factors.copy_(self.reference.new_tensor([factors[k] for k in CONTROLS]))
         self.values = values

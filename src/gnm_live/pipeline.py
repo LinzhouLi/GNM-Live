@@ -5,13 +5,12 @@ from dataclasses import dataclass
 import cv2
 import torch
 
-from gnm_live.fitting.oral_contacts import HeadObjective, WallContacts
-from gnm_live.fitting.tracking_solver import CapturedSolver
 from gnm_live.geometry.head_model import Head
 from gnm_live.geometry.observations import Observations, pinhole
 from gnm_live.inference.pipeline import Frontend, Prediction
 from gnm_live.inference.preprocessing import camera_matrix
 from gnm_live.layout import DYNAMIC, FULL_VERTICES, IDENTITY, LANDMARKS
+from gnm_live.tracking.live_solver import CapturedSolver
 from gnm_live.tracking.state import Frame, Settings, Tracker
 
 
@@ -25,14 +24,6 @@ class Reconstruction:
 
 class TrackingLost(RuntimeError):
     """Motion history or measurements are insufficient for a valid fit."""
-
-
-def configure():
-    """Use reproducible FP32 math and bound CPU contention during live tracking."""
-    torch.backends.cuda.matmul.allow_tf32 = False
-    torch.backends.cudnn.allow_tf32 = False
-    cv2.setNumThreads(1)
-    torch.set_num_threads(2)
 
 
 LIVE_SETTINGS = Settings()
@@ -55,19 +46,18 @@ class Pipeline:
         gmr_mode="every",
         settings=LIVE_SETTINGS,
     ):
+        from gnm_live.fitting.objective import HeadObjective
         from gnm_live.geometry.surface import Surface
         from gnm_live.tracking.filtering import LandmarkFilter
-        from gnm_live.tracking.tuning import Tuning
 
         self.width, self.height = width, height
         self.settings = settings
         self.frontend = Frontend(width, height, gmr_mode=gmr_mode)
         self.head = Head()
-        self.wall = WallContacts(self.head)
         identity = torch.zeros(IDENTITY, device="cuda")
-        objective = HeadObjective(self.head, identity, self.wall)
+        objective = HeadObjective(self.head, identity)
         self.solver = CapturedSolver(self.head, objective)
-        self.tuning = objective.tuning = Tuning(objective)
+        self.tuning = objective.tuning
         self.landmark_filter = LandmarkFilter(self.head, self.tuning)
         self.surface = Surface(self.head)
         self.reset()
@@ -121,8 +111,6 @@ class Pipeline:
         if self.index == 0:
             if seed is None:
                 raise ValueError("The first frame needs a GMR seed")
-            # The center's storage is captured by every keyframe workspace.
-            self.solver.objective.center.copy_(seed[0])
         elif seed is not None:
             raise ValueError("Only the first frame may initialize identity")
         fit = self.tracker.step(

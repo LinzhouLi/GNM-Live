@@ -1,6 +1,5 @@
 """One model instance per GPU process. No tracking state crosses a sequence boundary."""
 
-import gc
 import json
 import os
 from argparse import Namespace
@@ -12,14 +11,15 @@ import torch
 
 from gnm_live.geometry.head_model import Head
 from gnm_live.inference.pipeline import Frontend
-from gnm_live.multiview.fit import Fitter
-from gnm_live.pipeline import configure
+from gnm_live.offline import MonocularFitter, MultiviewFitter
+from gnm_live.runtime import configure
 from gnm_live.viewer.appearance import viewer_head
 
 from .acquire import collect
-from .data import dataset
-from .export import training_arrays
+from .calibrated import dataset
+from .export import monocular_export, training_arrays
 from .preview import previews
+from .vfhq import Clip
 
 
 class Worker:
@@ -29,19 +29,13 @@ class Worker:
         self.head = None
         self.renderer = None
 
-    def load_data(self, args, threads):
-        return dataset(args)
-
-    def solve(self, args, measurements):
-        fitter = Fitter(measurements, args.min_views, head=self.head)
-        return fitter.fit(args.keyframes), {}
-
     @torch.no_grad()
     def run(self, config, folder, threads):
         start = perf_counter()
         cv2.setRNGSeed(0)
         args = Namespace(**config)
-        data = self.load_data(args, threads)
+        monocular = args.dataset == "vfhq"
+        data = Clip(args, threads) if monocular else dataset(args)
         indexed = perf_counter()
         torch.cuda.reset_peak_memory_stats()
         if self.frontend is None:
@@ -55,10 +49,16 @@ class Worker:
             data, self.frontend, args.min_views, threads, args.previews
         )
         acquired = perf_counter()
-        result, metadata = self.solve(args, measurements)
+        if monocular:
+            fitter = MonocularFitter(measurements, head=self.head, frame_step=args.frame_step)
+        else:
+            fitter = MultiviewFitter(measurements, args.min_views, head=self.head)
+        result = fitter.fit(args.keyframes)
+        del fitter  # Release per-sequence CUDA graphs before rendering previews.
         if not result["frame_reliable"].any():
             raise ValueError("No reliable fit after refinement")
         fitted = perf_counter()
+        metadata = monocular_export(result, measurements) if monocular else {}
         result.update(training_arrays(self.head, result, measurements, boxes))
         np.savez(folder / "tracking_results.npz", **result)
         previews(folder, self.renderer, data, result, photos, args.previews)
@@ -90,8 +90,3 @@ class Worker:
         )
         (folder / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
         return summary
-
-    @staticmethod
-    def release():
-        # Tuning and the nonlinear objective refer to each other.
-        gc.collect()

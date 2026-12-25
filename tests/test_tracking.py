@@ -20,7 +20,7 @@ from gnm_live.tracking.filtering import transport
 from gnm_live.tracking.keyframes import Keyframes
 from gnm_live.tracking.state import Tracker
 from gnm_live.tracking.stream import Stream
-from gnm_live.tracking.tuning import DEFAULTS, Tuning, validated
+from gnm_live.tuning import DEFAULTS, Tuning, validated
 
 
 class GeometryTests(unittest.TestCase):
@@ -99,13 +99,17 @@ class PolicyTests(unittest.TestCase):
         head = SimpleNamespace(
             rotation_weights=torch.empty(4),
             loss_weights={
-                "sticky_lips": 0.001, "eyeball_contact": 1e5, "eyeball_intersection": 1e5,
-                "upper_teeth_intersection": 1e8, "lower_teeth_intersection": 1e8,
-                "tongue_tip_intersection": 1e5, "tongue_middle_intersection": 1e5,
+                "sticky_lips": 0.001,
+                "eyeball_contact": 1e5,
+                "eyeball_intersection": 1e5,
+                "upper_teeth_intersection": 1e8,
+                "lower_teeth_intersection": 1e8,
+                "tongue_tip_intersection": 1e5,
+                "tongue_middle_intersection": 1e5,
                 "tongue_back_intersection": 1e5,
             },
         )
-        tuning = Tuning(SimpleNamespace(precision=torch.ones(IDENTITY), head=head))
+        tuning = Tuning(head, torch.ones(IDENTITY))
         velocity = tuning["velocity"]
         teeth = tuning.contact("upper_teeth_intersection")
         self.assertEqual((velocity.item(), teeth.item()), (50000, 1))

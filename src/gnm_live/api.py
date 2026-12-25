@@ -12,10 +12,11 @@ from torch import Tensor
 from .inference.faceboxes import FaceNotFound
 from .inference.preprocessing import GLR_SIDE
 from .layout import EXPRESSION, ROTATION, TRANSLATION
-from .pipeline import Pipeline, TrackingLost, configure
+from .pipeline import Pipeline, TrackingLost
+from .runtime import configure
 from .tracking.state import Settings
 from .tracking.stream import Stream
-from .tracking.tuning import DEFAULTS, validated
+from .tuning import DEFAULTS, validated
 
 
 @dataclass(frozen=True)

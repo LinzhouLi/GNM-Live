@@ -8,9 +8,10 @@ from pathlib import Path
 
 import numpy as np
 
-from scripts.fit_multiview import complete, jobs, parser
-from scripts.multiview.acquire import decoded
-from scripts.multiview.export import MISSING, decode_xy, encode_xy, project
+from scripts.fit_multiview import jobs, parser
+from scripts.offline.acquire import decoded
+from scripts.offline.export import MISSING, decode_xy, encode_xy, project
+from scripts.offline.schedule import complete
 
 
 class BatchTests(unittest.TestCase):
@@ -58,7 +59,7 @@ class BatchTests(unittest.TestCase):
             config = tasks[root / "nersemble/017/FREE"]
             self.assertEqual(config["subject"], "017")
             self.assertEqual(config["keyframes"], 32)
-            self.assertEqual(config["root"], str(root / "nersemble"))
+            self.assertEqual(Path(config["root"]), (root / "nersemble").resolve())
             self.assertEqual(config["stride"], 5)
             self.assertEqual(tasks[root / "ava256/xyz/jaw"]["stride"], 1)
             args.stride = 1

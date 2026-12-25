@@ -1,4 +1,4 @@
-"""Independent acquisitions followed by cross-camera consistency checks."""
+"""Indexed offline observations and filters for independent detections."""
 
 from dataclasses import dataclass
 
@@ -7,6 +7,12 @@ import numpy as np
 
 @dataclass
 class Measurements:
+    """CPU arrays indexed by [frame, view], with one GMR seed per time point.
+
+    Cameras use the same packed convention as geometry.Observations. Retain
+    missing views in the original index space, even when fitting a subset.
+    """
+
     frame_ids: np.ndarray
     camera_ids: np.ndarray
     cameras: np.ndarray

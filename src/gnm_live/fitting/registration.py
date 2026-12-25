@@ -1,9 +1,10 @@
-"""Estimate a rigid correction to an already articulated GMR seed."""
+"""PnP alignment and shared single-view GMR registration."""
 
 import cv2
 import numpy as np
 import torch
 
+from gnm_live.fitting.solver import JointWorkspace
 from gnm_live.layout import EXPRESSION, TRANSLATION
 
 ROOT_ANGLE = slice(EXPRESSION.stop, EXPRESSION.stop + 3)
@@ -51,3 +52,24 @@ def align_root(head, canonical, seed, obs):
     ].flatten()
     result[TRANSLATION] = correction @ (center + result[TRANSLATION]) + shift - center
     return torch.as_tensor(result[None], device=seed.device)
+
+
+class Registration:
+    """Capture once per camera layout, then reuse for new GMR candidates."""
+
+    def __init__(self, objective):
+        self.objective = objective
+        self.workspace = None
+
+    def prepare(self, shape, action, obs):
+        self.workspace = JointWorkspace(self.objective, shape, action, obs, fit_focal=True)
+
+    def fit(self, identity, seed, obs, *, steps=12):
+        head = self.objective.head
+        shape = head.canonical(identity)
+        initial = align_root(head, shape, seed, obs)
+        # Preserve the prior address shared by all captured joint workspaces.
+        self.objective.center.copy_(identity)
+        if self.workspace is None:
+            self.prepare(shape, initial, obs)
+        return self.workspace.fit(shape, initial, obs, max_steps=steps)

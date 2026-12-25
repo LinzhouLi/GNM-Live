@@ -11,16 +11,15 @@ import cv2
 import numpy as np
 import torch
 
+from gnm_live.fitting.blocks import BlockObjective
 from gnm_live.fitting.calibration import reduce_focal
 from gnm_live.fitting.objective import Linearization
 from gnm_live.geometry.observations import Observations
 from gnm_live.layout import DYNAMIC, IDENTITY
-from gnm_live.monocular import MonocularFitter
-from gnm_live.multiview.fit import Fitter
-from gnm_live.multiview.joint import BlockObjective
-from gnm_live.multiview.observations import Measurements
+from gnm_live.offline import Measurements, MonocularFitter, MultiviewFitter
+from gnm_live.offline.sequence import Refinement
 from scripts.fit_monocular import jobs, parser
-from scripts.monocular_worker import Clip
+from scripts.offline.vfhq import Clip
 from scripts.prepare_vfhq import convert
 
 
@@ -73,26 +72,79 @@ class VFHQTests(unittest.TestCase):
             self.assertFalse((Path(d) / "frames.json").exists())
 
     def test_two_pass_contract(self):
-        fitter = object.__new__(MonocularFitter)
-        fitter.data = SimpleNamespace(frame_ids=np.array([5, 10]))
-        fitter.cameras = torch.ones(1, 16)
-        fitter.frame_step = 5
-        fitter.register = Mock(return_value=(0, SimpleNamespace(canonical="first", dynamic=None)))
-        first = SimpleNamespace(mask=np.ones((2, 1), bool), errors=np.zeros((2, 1)))
+        self.check_two_pass(MonocularFitter, 1)
+        self.check_two_pass(MultiviewFitter, 3)
+
+    def check_two_pass(self, fitter_type, views):
+        data = SimpleNamespace(
+            cameras=np.ones((views, 16), np.float32),
+            status=np.full((2, views), "ok"),
+        )
+        head = SimpleNamespace(landmarks=torch.arange(729))
+        fitter = fitter_type(data, head=head) if views == 1 else fitter_type(data, 3, head=head)
+        anchor = (0, "pose") if views == 1 else None
+        fitter.initialize = Mock(return_value=("first", anchor))
+        first = SimpleNamespace(mask=np.ones((2, views), bool))
+        update = Refinement("second", np.array([0, 1]), realign=views == 1)
+        loop = Mock()
 
         def track(*args, **kwargs):
-            fitter.loop = Mock()
+            if args[0] == "first":
+                fitter.loop = loop
+            else:
+                loop.reset.assert_called_once()
             return first
 
         fitter.track = Mock(side_effect=track)
-        fitter.refine_camera = Mock(return_value=("second", np.array([0, 1]), "refined"))
+        fitter.refine = Mock(return_value=update)
         fitter.result = Mock(return_value={})
-        result = fitter.fit(32)
+        fitter.fit(32)
         self.assertEqual(fitter.track.call_count, 2)
-        self.assertEqual(fitter.track.call_args_list[0].args, ("first",))
-        self.assertEqual(fitter.track.call_args_list[1].args, ("second", first))
-        fitter.refine_camera.assert_called_once_with("first", first, 32)
-        self.assertEqual(result["initial_frame_id"], 5)
+        self.assertEqual(fitter.track.call_args_list[0].kwargs, {"anchor": anchor})
+        fitter.track.assert_called_with("second", first, realign=views == 1)
+        fitter.refine.assert_called_once_with("first", first, 32)
+
+    def test_monocular_keeps_initial_calibration_on_failure(self):
+        data = SimpleNamespace(
+            cameras=np.ones((1, 16)), status=np.full((2, 1), "ok"), confidence=np.ones((2, 1))
+        )
+        first = SimpleNamespace(mask=np.ones((2, 1), bool), errors=np.zeros((2, 1)))
+        fitter = MonocularFitter(data, head=SimpleNamespace(landmarks=torch.arange(729)))
+        fitter.cameras = torch.ones(1, 16)
+        fitter.initial_frame_id = 5
+        fitter.select_keys = Mock(return_value=np.array([0]))
+        fitter.joint_fit = Mock()
+        update = fitter.refine("original", first, 32)
+        fitter.joint_fit.assert_not_called()
+        self.assertEqual(update.metadata["calibration_status"], "single_frame")
+        fitter.select_keys.return_value = np.array([0, 1])
+        for cost, reason in [(np.nan, "nonfinite"), (1.0, "no_improvement")]:
+            fitter.joint_fit.return_value = SimpleNamespace(initial_cost=1.0, cost=cost, accepted=0)
+            update = fitter.refine("original", first, 32)
+            self.assertEqual(update.metadata["calibration_status"], reason)
+            self.assertEqual(update.metadata["initial_frame_id"], 5)
+            self.assertEqual(update.shape, "original")
+            self.assertFalse(update.realign)
+
+    def test_pose_propagation_resets_at_source_gaps(self):
+        data = SimpleNamespace(
+            frame_ids=np.array([0, 5, 15, 20, 25, 30]),
+            status=np.array([["ok"], ["ok"], ["ok"], ["missing"], ["ok"], ["ok"]]),
+            cameras=np.ones((1, 16)),
+            seed=np.zeros((6, DYNAMIC), np.float32),
+        )
+        fitter = MonocularFitter(
+            data, head=SimpleNamespace(landmarks=torch.arange(729)), frame_step=5
+        )
+        fitter.observe = Mock()
+        fitter._align = Mock(return_value=torch.zeros(1, DYNAMIC))
+        fitter.solve = Mock(return_value=(torch.ones(1, DYNAMIC), np.zeros(1), np.ones(1, bool)))
+        first = fitter.track(None)
+        self.assertEqual(first.restarted.tolist(), [True, False, True, False, True, False])
+        self.assertTrue(np.isnan(first.dynamic[3]).all())
+        second = fitter.track(None, first)
+        self.assertFalse(second.restarted.any())
+        np.testing.assert_array_equal(first.mask, second.mask)
 
     def test_batched_focal_projection(self):
         n = DYNAMIC + IDENTITY + 2
@@ -110,7 +162,7 @@ class VFHQTests(unittest.TestCase):
 class FocalBlocks(unittest.TestCase):
     @torch.no_grad()
     def test_focal_blocks_and_remainder(self):
-        from gnm_live.pipeline import configure
+        from gnm_live.runtime import configure
 
         configure()
         with np.load(os.environ["GNM_LIVE_TEST_MULTIVIEW"]) as a:
@@ -118,7 +170,7 @@ class FocalBlocks(unittest.TestCase):
         ids = np.flatnonzero((m.status == "ok").sum(1) >= 3)[:5]
         for key in ("frame_ids", "status", "pixels", "weights", "identity", "seed", "confidence"):
             setattr(m, key, getattr(m, key)[ids])
-        fitter = Fitter(m, 3)
+        fitter = MultiviewFitter(m, 3)
         fit = fitter.fit(3)
         obs = fitter.observe(np.arange(len(ids)), fit["frame_view_mask"])
         view = obs.weights.sum((0, 2)).argmax().item()

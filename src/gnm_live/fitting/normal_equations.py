@@ -6,7 +6,6 @@ searches are always recomputed at the trial state.
 """
 
 import ctypes as ct
-from dataclasses import replace
 from math import sqrt
 
 import torch
@@ -18,7 +17,7 @@ from gnm_live.fitting.hulls import grouped_hulls
 from gnm_live.fitting.linear_system import MINIMUM_DIAGONAL, RIDGE, triangular
 from gnm_live.fitting.objective import Linearization, rotation_rows
 from gnm_live.fitting.objective_evaluation import Motion, combine_cost
-from gnm_live.fitting.oral_contacts import HEAD_JOINT, TONGUE
+from gnm_live.fitting.oral_contacts import TONGUE
 from gnm_live.fitting.solver import FitBuffers
 from gnm_live.geometry.projection import project
 from gnm_live.layout import DYNAMIC, EXPRESSIONS, JOINTS, TRANSLATION
@@ -209,10 +208,7 @@ class NormalWorkspace(FitBuffers):
         pixels, residual, jac = project(head, geom, self.observations, self.scale)
         outer = list(obj.anatomy.surface_contacts(geom))
         motion = self.motion(action, geom)
-        inside = obj.wall.head.forward(self.wall, action)
-        if linearize:
-            rotation = inside.rotations[:, HEAD_JOINT : HEAD_JOINT + 1]
-            inside = replace(inside, jacobian=torch.matmul(rotation, obj.basis[None]).contiguous())
+        inside = obj.wall.geometry(self.wall, action, linearize)
         skin_hulls, wall = grouped_hulls(obj, geom, inside)
         outer.extend(skin_hulls)
         terms = outer + wall

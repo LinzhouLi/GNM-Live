@@ -4,7 +4,7 @@ from functools import cache
 
 import numpy as np
 
-from gnm_live.tracking.landmarks import neck_and_back_masks
+from gnm_live.geometry.landmarks import neck_and_back_masks
 
 REGIONS = {
     "smoothing": "Shoulders, neck & back of head",

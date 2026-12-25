@@ -1,6 +1,6 @@
 # Offline monocular fitting on VFHQ
 
-Run from the GNM-Live checkout with the live tracker's environment and model files. Each clip is independent. The [fitter](../src/gnm_live/monocular.py) uses only the image observations. Existing FLAME fits, including their field of view, play no role in initialization or optimization.
+Run from the GNM-Live checkout with the live tracker's environment and model files. Each clip is independent. The [fitter](../src/gnm_live/offline/monocular.py) uses only the image observations. Existing FLAME fits, including their field of view, play no role in initialization or optimization.
 
 ## Copy to local storage
 

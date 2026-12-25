@@ -2,7 +2,7 @@
 
 import torch
 
-from gnm_live.tracking.regions import region_masks
+from gnm_live.tracking.regions import REGIONS, region_masks
 
 
 def transport(raw, weights, previous, previous_weights, filtered, anchors, targets, strength):
@@ -68,7 +68,7 @@ class LandmarkFilter:
         self.old_weights.zero_()
 
     def __call__(self, prediction, dt):
-        if not self.tuning.filtering:
+        if not any(self.tuning.values[key] > 0 for key in REGIONS):
             self.reset()
             return prediction.pixels
         if not 0 < dt < 0.10:

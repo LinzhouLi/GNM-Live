@@ -51,7 +51,8 @@ def check_runtime(smoke: bool = False) -> int:
         return 1
     print(f"Found {len(ASSETS)} assets. Loaded {len(KERNELS)} native modules.")
     if smoke:
-        from gnm_live.pipeline import Pipeline, configure
+        from gnm_live.pipeline import Pipeline
+        from gnm_live.runtime import configure
 
         configure()
         pipe = Pipeline(640, 480)

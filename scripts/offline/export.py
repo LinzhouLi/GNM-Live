@@ -3,8 +3,8 @@
 import numpy as np
 import torch
 
+from gnm_live.geometry.landmarks import neck_and_back_masks
 from gnm_live.layout import LANDMARKS, MAX_GEOMETRY_BATCH
-from gnm_live.tracking.landmarks import neck_and_back_masks
 
 SCALE = 16
 MISSING = np.iinfo(np.int16).min
@@ -66,4 +66,22 @@ def training_arrays(head, result, measurements, boxes):
         units_per_pixel=SCALE,
         missing_value=MISSING,
         landmark_vertex_ids=head.original.cpu().numpy(),
+    )
+
+
+def monocular_export(result, measurements):
+    """Add the single-camera training fields and return JSON-compatible diagnostics."""
+    result["glr_weights"] = measurements.weights[result["frame_view_mask"]].astype(np.float16)
+    cam = result["cameras"][0]
+    result["K"] = np.array(
+        [[cam[12], 0, cam[14]], [0, cam[13], cam[15]], [0, 0, 1]], dtype=np.float32
+    )
+    return dict(
+        initial_frame_id=int(result["initial_frame_id"]),
+        initial_focal_px=result["initial_focal_px"],
+        focal_px=result["focal_px"],
+        calibration_status=result["calibration_status"],
+        keyframe_ids=result["keyframe_ids"].tolist(),
+        first_pass_reliable=int(result["first_pass_reliable"].sum()),
+        tracking_passes=2,
     )
